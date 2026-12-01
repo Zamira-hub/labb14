@@ -1,0 +1,74 @@
+name: CI Pipeline — Lab14
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build Stage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Compile check
+        run: python -m compileall src tests
+
+  test:
+    name: Test Stage
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run unit tests with coverage
+        run: pytest tests/ --cov=src --cov-report=xml --cov-report=term-missing --junitxml=artifacts/test-report.xml
+      - name: Upload test report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: artifacts/test-report.xml
+
+  static-analysis:
+    name: Static Analysis Stage
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Pylint
+        run: pylint src/ --exit-zero || true
+      - name: Bandit security scan
+        run: bandit -r src/ -f json -o artifacts/bandit-report.json || true
+
+  quality-gate:
+    name: Quality Gate
+    needs: [test, static-analysis]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Coverage gate (>= 80%)
+        run: |
+          pytest tests/ --cov=src --cov-fail-under=80 --cov-report=term-missing
+      - name: Notify on failure
+        if: failure()
+        run: echo "Pipeline FAILED — Quality Gate breached!"
